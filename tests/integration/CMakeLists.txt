@@ -126,6 +126,12 @@ foreach(kind ISF VSA CSF)
     "SCORE_SHADER_SWEEP_BASELINE_${kind}=\"${_baseline}\"")
 endforeach()
 
+# --- devices whose protocol this build does not have ------------------------
+score_add_test(test_integration_device_unimplemented
+  SOURCES DeviceWithoutImplementationTest.cpp
+  APP
+  PLUGINS score_plugin_scenario score_plugin_deviceexplorer)
+
 # --- remote control: who is allowed to drive this instance ------------------
 # The WebSocket API sets device parameters, drives transport and can evaluate
 # JavaScript, so the access controls are worth asserting rather than assuming.
