@@ -1,5 +1,6 @@
 #include <score/tools/File.hpp>
 
+#include <score/tools/Environment.hpp>
 #include <score/tools/Uri.hpp>
 
 #include <core/document/Document.hpp>
@@ -84,7 +85,10 @@ QString addUniqueSuffix(const QString& fileName)
 QString
 locateFilePath(const QString& filename, const score::DocumentContext& ctx) noexcept
 {
-  return Uri::parse(filename).resolve(ctx);
+  // Empty when the document's files are on another machine: there is no local
+  // path that leads to them, and saying so is better than handing back one
+  // that looks plausible and opens nothing.
+  return ctx.environment().resolve(Uri::parse(filename));
 }
 
 QString
