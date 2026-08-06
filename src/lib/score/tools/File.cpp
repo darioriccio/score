@@ -85,10 +85,18 @@ QString addUniqueSuffix(const QString& fileName)
 QString
 locateFilePath(const QString& filename, const score::DocumentContext& ctx) noexcept
 {
-  // Empty when the document's files are on another machine: there is no local
-  // path that leads to them, and saying so is better than handing back one
-  // that looks plausible and opens nothing.
-  return ctx.environment().resolve(Uri::parse(filename));
+  // The stored reference back, unchanged, when there is no local path that
+  // leads to it -- the files are on another machine, or the library it names
+  // is not set up here.
+  //
+  // Not the empty string: several callers write the result back into the model
+  // (a JS process replaces its root, an image list its paths) and expect to
+  // relativize it again on save. Handing them nothing erases the reference for
+  // everyone, including the machine that could have resolved it. Callers that
+  // want the bytes should ask the environment, which can fetch them; callers
+  // that want a path can ask whether it is local first.
+  auto resolved = ctx.environment().resolve(Uri::parse(filename));
+  return resolved.isEmpty() ? filename : resolved;
 }
 
 QString
