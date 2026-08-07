@@ -10,6 +10,14 @@
 #include <QElapsedTimer>
 #include <QtWebSockets/QWebSocket>
 
+#include <QAbstractSocket>
+
+#include <JS/ConsolePanel.hpp>
+
+#include <QJSEngine>
+#include <QJSValue>
+#include <score/serialization/JSONVisitor.hpp>
+
 #include <score_test/App.hpp>
 #include <score_test/Document.hpp>
 
@@ -135,7 +143,7 @@ TEST_CASE("An empty token serves nobody", "[remote]")
 
 TEST_CASE("Scripting is off unless asked for", "[remote]")
 {
-  score::test::run_in_app([](const score::GUIApplicationContext& ctx) {
+  score::test::run_in_gui_app([](const score::GUIApplicationContext& ctx) {
     // The Console message evaluates arbitrary JavaScript in this process. It
     // used to be served to anyone who could reach the port.
     auto& settings = ctx.settings<RemoteControl::Settings::Model>();
@@ -143,5 +151,116 @@ TEST_CASE("Scripting is off unless asked for", "[remote]")
     CHECK(settings.getLocalOnly());
     CHECK_FALSE(settings.getEnabled());
     CHECK_FALSE(settings.getToken().isEmpty());
+  });
+}
+
+namespace
+{
+//! Ask the server to run some JavaScript, over an accepted connection.
+void sendConsole(
+    RemoteControl::WS::Receiver& receiver, QWebSocket& client, const QString& code)
+{
+  rapidjson::StringBuffer buf;
+  JsonWriter w{buf};
+  w.StartObject();
+  w.Key("Message");
+  w.String("Console");
+  w.Key("Code");
+  const auto utf8 = code.toUtf8();
+  w.String(utf8.constData(), utf8.size());
+  w.EndObject();
+
+  client.sendTextMessage(QString::fromUtf8(buf.GetString(), buf.GetLength()));
+}
+
+JS::PanelDelegate& console(const score::GUIApplicationContext& ctx)
+{
+  auto* p = ctx.findPanel<JS::PanelDelegate>();
+  SCORE_ASSERT(p);
+  return *p;
+}
+
+int probeValue(const score::GUIApplicationContext& ctx)
+{
+  return console(ctx)
+      .engine()
+      .globalObject()
+      .property(QStringLiteral("__remoteProbe"))
+      .toInt();
+}
+}
+
+TEST_CASE("Scripting refused is scripting not run", "[remote]")
+{
+  score::test::run_in_gui_app([](const score::GUIApplicationContext& ctx) {
+    auto* doc = score::test::new_document(ctx);
+    REQUIRE(doc);
+
+    // The settings default was all that was ever asserted, and a default is not
+    // an enforcement: deleting the guard in the Console handler left every one
+    // of these tests passing.
+    auto settings = testSettings(QStringLiteral("tok"));
+    settings.allowScripting = false;
+
+    RemoteControl::WS::Receiver receiver{doc->context()};
+    receiver.open(settings);
+    REQUIRE(receiver.isOpen());
+
+    QWebSocket client;
+    client.open(QUrl{
+        QStringLiteral("ws://127.0.0.1:%1/?token=tok").arg(receiver.port())});
+    REQUIRE(spin_until([&] { return !receiver.clients().empty(); }));
+
+    // Both ends: the server accepting is not the client being ready to send,
+    // and sendTextMessage on a socket that is not open yet is dropped -- which
+    // would make a refusal indistinguishable from a message never sent.
+    REQUIRE(spin_until(
+        [&] { return client.state() == QAbstractSocket::ConnectedState; }));
+
+    console(ctx).engine().evaluate(QStringLiteral("__remoteProbe = 0"));
+    REQUIRE(probeValue(ctx) == 0);
+
+    sendConsole(receiver, client, QStringLiteral("__remoteProbe = 1"));
+
+    // Nothing to wait for when it works, so give it time to fail: a refusal
+    // that only looks like one because the message had not arrived yet would
+    // pass whatever the guard did.
+    spin_until([&] { return probeValue(ctx) != 0; }, 1500);
+    CHECK(probeValue(ctx) == 0);
+  });
+}
+
+TEST_CASE("Scripting allowed is scripting run", "[remote]")
+{
+  score::test::run_in_gui_app([](const score::GUIApplicationContext& ctx) {
+    auto* doc = score::test::new_document(ctx);
+    REQUIRE(doc);
+
+    // The other half: with the setting on, the same message does evaluate --
+    // otherwise the test above would pass against a Console handler that was
+    // simply broken, and the feature would be silently dead.
+    auto settings = testSettings(QStringLiteral("tok"));
+    settings.allowScripting = true;
+
+    RemoteControl::WS::Receiver receiver{doc->context()};
+    receiver.open(settings);
+    REQUIRE(receiver.isOpen());
+
+    QWebSocket client;
+    client.open(QUrl{
+        QStringLiteral("ws://127.0.0.1:%1/?token=tok").arg(receiver.port())});
+    REQUIRE(spin_until([&] { return !receiver.clients().empty(); }));
+
+    // Both ends: the server accepting is not the client being ready to send,
+    // and sendTextMessage on a socket that is not open yet is dropped -- which
+    // would make a refusal indistinguishable from a message never sent.
+    REQUIRE(spin_until(
+        [&] { return client.state() == QAbstractSocket::ConnectedState; }));
+
+    console(ctx).engine().evaluate(QStringLiteral("__remoteProbe = 0"));
+    REQUIRE(probeValue(ctx) == 0);
+
+    sendConsole(receiver, client, QStringLiteral("__remoteProbe = 7"));
+    REQUIRE(spin_until([&] { return probeValue(ctx) == 7; }));
   });
 }
