@@ -177,3 +177,13 @@ score_add_test(test_unit_avnd_audio_roundtrip
   SOURCES AvndAudioRoundtripTest.cpp
   PLUGINS score_lib_process
   APP)
+
+# --- output windows on a board with no window manager ----------------------
+# Under eglfs a screen backs one window and the second one qFatals, so which
+# screen an output gets has to be decided before it is shown.
+if(TARGET score_plugin_gfx)
+  score_add_test(test_unit_screen_placement
+    SOURCES ScreenPlacementTest.cpp
+    APP
+    PLUGINS score_plugin_gfx)
+endif()
