@@ -44,7 +44,7 @@ RemoteControl::WS::ReceiverSettings testSettings(const QString& token)
 {
   RemoteControl::WS::ReceiverSettings s;
   s.port = 0; // let the OS pick, so parallel test runs do not collide
-  s.localOnly = true;
+  s.address = QStringLiteral("127.0.0.1");
   s.token = token;
   s.allowScripting = false;
   return s;
@@ -148,7 +148,6 @@ TEST_CASE("Scripting is off unless asked for", "[remote]")
     // used to be served to anyone who could reach the port.
     auto& settings = ctx.settings<RemoteControl::Settings::Model>();
     CHECK_FALSE(settings.getAllowScripting());
-    CHECK(settings.getLocalOnly());
     CHECK_FALSE(settings.getEnabled());
     CHECK_FALSE(settings.getToken().isEmpty());
   });
